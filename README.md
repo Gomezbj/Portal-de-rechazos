@@ -1,4 +1,4 @@
-# Reporte-Diario
+# Portal de Rechazos
 
 ![Estado](https://img.shields.io/badge/estado-activo-success)
 ![Versión](https://img.shields.io/badge/versión-2.1.0-blue)
