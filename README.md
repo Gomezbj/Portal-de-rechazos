@@ -55,13 +55,16 @@
 
 El panel presenta los rechazos pendientes, realizados y el total gestionado por cada anotador. También incluye el porcentaje de progreso y el estado actual de cada responsable.
 
-<img src="Imagen 1.png" alt="Panel de KPIs con progreso de rechazos por anotador" width="100%">
+<img src="1.png" alt="Panel de KPIs con progreso de rechazos por anotador" width="100%">
 
 ### Estado general y cola de rechazos
 
 La interfaz principal muestra la identidad del portal, los controles de sincronización, el filtro por anotador y el estado de la cola de rechazos.
 
-<img src="Imagen 2.png" alt="Portal de Rechazo QA sin rechazos pendientes" width="100%">
+<div>
+   <img src="2.png" alt="Portal de Rechazo QA sin rechazos pendientes" width="59%">   <img src="3.png" alt="Portal de Rechazo QA sin rechazos pendientes" width="37%">
+</div>
+
 
 ## Arquitectura
 
