@@ -1,0 +1,904 @@
+<script>
+  (function () {
+    'use strict';
+
+    const CLIENT_APP_VERSION = '2.1.0';
+    const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+
+    const state = {
+      allRecords: [],
+      skippedRows: new Set(),
+      selectedTagger: '__ALL__',
+      currentRecord: null,
+      isBusy: false,
+      imageMemoryCache: {},
+      translationCache: {},
+      isShowingTranslation: false,
+      currentImageDataUrl: '',
+      pendingReloadForVersion: false,
+      zoom: {
+        scale: 1,
+        translateX: 0,
+        translateY: 0,
+        isDragging: false,
+        startX: 0,
+        startY: 0
+      }
+    };
+
+    const dom = {
+      confettiCanvas: document.getElementById('confetti-canvas'),
+      updateBanner: document.getElementById('update_new_version'),
+      updateBannerText: document.getElementById('update-new-version-text'),
+      btnApplyUpdate: document.getElementById('btn-apply-update'),
+      btnDismissUpdate: document.getElementById('btn-dismiss-update'),
+      appVersionBadge: document.getElementById('app-version-badge'),
+
+      annotatorName: document.getElementById('annotator-name'),
+      filterTagger: document.getElementById('filter-tagger'),
+      btnOpenKpis: document.getElementById('btn-open-kpis'),
+      btnSync: document.getElementById('btn-sync'),
+      syncIcon: document.getElementById('sync-icon'),
+      btnThemeToggle: document.getElementById('btn-theme-toggle'),
+      themeIcon: document.getElementById('theme-icon'),
+
+      loadingOverlay: document.getElementById('loading-overlay'),
+      emptyState: document.getElementById('empty-state'),
+      emptyStateDesc: document.getElementById('empty-state-desc'),
+      btnResetSkips: document.getElementById('btn-reset-skips'),
+      btnEmptySync: document.getElementById('btn-empty-sync'),
+      mainContent: document.getElementById('main-content'),
+
+      form: document.getElementById('rejection-form'),
+      queueIndicator: document.getElementById('queue-indicator'),
+      severityPill: document.getElementById('severity-pill'),
+
+      fieldErrorId: document.getElementById('field-error-id'),
+      fieldTask: document.getElementById('field-task'),
+      fieldTaskName: document.getElementById('field-task-name'),
+      fieldObjects: document.getElementById('field-objects'),
+      fieldFrames: document.getElementById('field-frames'),
+      fieldSeverity: document.getElementById('field-severity'),
+      fieldErrorType: document.getElementById('field-error-type'),
+      fieldWhatToDo: document.getElementById('field-what-to-do'),
+      fieldWhyItMatters: document.getElementById('field-why-it-matters'),
+      btnTranslate: document.getElementById('btn-translate'),
+      btnTranslateLabel: document.getElementById('btn-translate-label'),
+
+      fieldRound: document.getElementById('field-round'),
+      fieldStatus: document.getElementById('field-status'),
+      fieldFixed: document.getElementById('field-fixed'),
+      cascadeDetailBox: document.getElementById('cascade-detail-box'),
+      cascadeDetailText: document.getElementById('cascade-detail-text'),
+      fieldComment: document.getElementById('field-comment'),
+
+      actionFeedback: document.getElementById('action-feedback'),
+      actionFeedbackIcon: document.getElementById('action-feedback-icon'),
+      actionFeedbackText: document.getElementById('action-feedback-text'),
+
+      btnSkip: document.getElementById('btn-skip'),
+      btnAccept: document.getElementById('btn-accept'),
+      btnAcceptLabel: document.getElementById('btn-accept-label'),
+
+      driveLoadStatus: document.getElementById('drive-load-status'),
+      btnZoomImage: document.getElementById('btn-zoom-image'),
+      btnReloadImage: document.getElementById('btn-reload-image'),
+      previewImage: document.getElementById('preview-image'),
+      imageLoadingOverlay: document.getElementById('image-loading-overlay'),
+      imageEmptyState: document.getElementById('image-empty-state'),
+      imageEmptyText: document.getElementById('image-empty-text'),
+      driveExternalLink: document.getElementById('drive-external-link'),
+
+      btnOpenCvat: document.getElementById('btn-open-cvat'),
+      btnOpenCvatLabel: document.getElementById('btn-open-cvat-label'),
+
+      kpiModal: document.getElementById('kpi-modal'),
+      btnCloseKpis: document.getElementById('btn-close-kpis'),
+      btnRefreshKpis: document.getElementById('btn-refresh-kpis'),
+      kpiLoading: document.getElementById('kpi-loading'),
+      kpiTableWrapper: document.getElementById('kpi-table-wrapper'),
+      kpiTableBody: document.getElementById('kpi-table-body'),
+      kpiTotalPending: document.getElementById('kpi-total-pending'),
+      kpiTotalCompleted: document.getElementById('kpi-total-completed'),
+      kpiTotalAll: document.getElementById('kpi-total-all'),
+
+      zoomModal: document.getElementById('image-zoom-modal'),
+      zoomViewport: document.getElementById('zoom-viewport'),
+      zoomModalImage: document.getElementById('zoom-modal-image'),
+      zoomLevelBadge: document.getElementById('zoom-level-badge'),
+      btnZoomIn: document.getElementById('btn-zoom-in'),
+      btnZoomOut: document.getElementById('btn-zoom-out'),
+      btnZoomReset: document.getElementById('btn-zoom-reset'),
+      btnCloseZoom: document.getElementById('btn-close-zoom')
+    };
+
+    function runGas(methodName) {
+      const args = Array.prototype.slice.call(arguments, 1);
+      return new Promise(function (resolve, reject) {
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+          reject(new Error('Entorno de Google Apps Script no disponible.'));
+          return;
+        }
+        const runner = google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(reject);
+        runner[methodName].apply(runner, args);
+      });
+    }
+
+    function isSafeHttpUrl(url) {
+      if (!url) return false;
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function extractDriveFileId(url) {
+      if (!url) return null;
+      const match =
+        String(url).match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/) ||
+        String(url).match(/[?&]id=([a-zA-Z0-9_-]{10,})/) ||
+        String(url).match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+      return match ? match[1] : null;
+    }
+
+    function translateSeverity(sev) {
+      const lower = String(sev || '').trim().toLowerCase();
+      if (lower === 'critical') return 'Crítica';
+      if (lower === 'major') return 'Mayor';
+      if (lower === 'minor') return 'Menor';
+      return sev || '—';
+    }
+
+    function initTheme() {
+      const savedTheme = localStorage.getItem('qa_portal_theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const useDark = savedTheme ? savedTheme === 'dark' : prefersDark;
+      applyTheme(useDark);
+    }
+
+    function applyTheme(isDark) {
+      if (isDark) {
+        document.documentElement.classList.add('dark');
+        dom.themeIcon.textContent = 'light_mode';
+      } else {
+        document.documentElement.classList.remove('dark');
+        dom.themeIcon.textContent = 'dark_mode';
+      }
+      localStorage.setItem('qa_portal_theme', isDark ? 'dark' : 'light');
+    }
+
+    async function loadData(forceSync) {
+      setBusy(true);
+      if (forceSync) {
+        dom.syncIcon.classList.add('is-spinning');
+      } else {
+        dom.loadingOverlay.classList.remove('hidden');
+        dom.mainContent.classList.add('hidden');
+        dom.emptyState.classList.add('hidden');
+      }
+
+      try {
+        const res = forceSync
+          ? await runGas('syncDatabase')
+          : await runGas('getRejectsData', false);
+
+        if (!res || !res.ok) {
+          throw new Error((res && res.error) || 'No se pudieron obtener los rechazos.');
+        }
+
+        if (res.appVersion && res.appVersion !== CLIENT_APP_VERSION) {
+          showUpdateBanner(
+            true,
+            'Nueva versión disponible (' + res.appVersion + '). Actualiza para aplicar los cambios.'
+          );
+        }
+
+        state.allRecords = Array.isArray(res.records) ? res.records : [];
+        if (forceSync) {
+          state.skippedRows.clear();
+          state.imageMemoryCache = {};
+          state.translationCache = {};
+        }
+
+        populateTaggerFilter(res.taggers || []);
+        renderCurrentQueue(false);
+
+        if (forceSync) {
+          showFeedback('success', 'Registros sincronizados correctamente.');
+        }
+      } catch (err) {
+        dom.loadingOverlay.classList.add('hidden');
+        dom.emptyState.classList.remove('hidden');
+        dom.emptyStateDesc.textContent = 'Error al cargar datos: ' + (err.message || err);
+      } finally {
+        dom.loadingOverlay.classList.add('hidden');
+        dom.syncIcon.classList.remove('is-spinning');
+        setBusy(false);
+      }
+    }
+
+    /* ========================================================================
+     * VERIFICACIÓN AUTOMÁTICA CADA 2 HORAS (NUEVA VERSIÓN Y NUEVOS CASOS)
+     * ======================================================================== */
+    async function runScheduledUpdateCheck() {
+      if (state.isBusy) return;
+
+      const currentPendingCount = state.allRecords.filter(function (r) {
+        return r.isPending;
+      }).length;
+
+      try {
+        const res = await runGas(
+          'checkForUpdates',
+          CLIENT_APP_VERSION,
+          state.allRecords.length,
+          currentPendingCount
+        );
+
+        if (!res || !res.ok) return;
+
+        if (res.hasNewVersion) {
+          showUpdateBanner(
+            true,
+            '¡Nueva versión del portal disponible (' + res.serverVersion + ')! Haz clic en Actualizar ahora.'
+          );
+          return;
+        }
+
+        if (res.hasNewCases && res.data && Array.isArray(res.data.records)) {
+          state.allRecords = res.data.records;
+          populateTaggerFilter(res.data.taggers || []);
+          showUpdateBanner(
+            false,
+            'Verificación automática: se detectaron nuevos casos pendientes (' + res.data.pendingCount + ' en cola).'
+          );
+          if (!state.currentRecord) {
+            renderCurrentQueue(false);
+          }
+        }
+      } catch (e) {
+        // Silencioso en segundo plano para no interrumpir al usuario
+      }
+    }
+
+    function showUpdateBanner(requiresPageReload, message) {
+      state.pendingReloadForVersion = requiresPageReload;
+      dom.updateBannerText.textContent = message;
+      dom.updateBanner.classList.remove('hidden');
+    }
+
+    function populateTaggerFilter(taggers) {
+      const prev = state.selectedTagger;
+      dom.filterTagger.innerHTML = '';
+
+      const allOpt = document.createElement('option');
+      allOpt.value = '__ALL__';
+      allOpt.textContent = 'Todos los anotadores';
+      dom.filterTagger.appendChild(allOpt);
+
+      taggers.forEach(function (name) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        dom.filterTagger.appendChild(opt);
+      });
+
+      if (prev === '__ALL__' || taggers.indexOf(prev) !== -1) {
+        dom.filterTagger.value = prev;
+      } else {
+        state.selectedTagger = '__ALL__';
+        dom.filterTagger.value = '__ALL__';
+      }
+    }
+
+    function getFilteredPending() {
+      return state.allRecords.filter(function (rec) {
+        if (!rec.isPending) return false;
+        if (state.selectedTagger !== '__ALL__' && rec.tagger !== state.selectedTagger) {
+          return false;
+        }
+        return true;
+      });
+    }
+
+    function renderCurrentQueue(shouldCelebrateIfDone) {
+      const filteredPending = getFilteredPending();
+      const visibleQueue = filteredPending.filter(function (rec) {
+        return !state.skippedRows.has(rec.rowNumber);
+      });
+
+      if (visibleQueue.length === 0) {
+        state.currentRecord = null;
+        dom.annotatorName.textContent = '—';
+        dom.mainContent.classList.add('hidden');
+        dom.emptyState.classList.remove('hidden');
+
+        if (filteredPending.length > 0 && state.skippedRows.size > 0) {
+          dom.emptyStateDesc.textContent =
+            'Omitiste ' + filteredPending.length + ' rechazo(s) pendiente(s) en esta sesión.';
+          dom.btnResetSkips.classList.remove('hidden');
+        } else {
+          const targetLabel =
+            state.selectedTagger === '__ALL__'
+              ? 'todos los anotadores'
+              : 'el anotador ' + state.selectedTagger;
+          dom.emptyStateDesc.textContent =
+            '¡Excelente trabajo! Todos los rechazos pendientes de ' + targetLabel + ' han sido solventados.';
+          dom.btnResetSkips.classList.add('hidden');
+          if (shouldCelebrateIfDone) {
+            triggerConfetti();
+          }
+        }
+        return;
+      }
+
+      const rec = visibleQueue[0];
+      state.currentRecord = rec;
+      state.isShowingTranslation = false;
+      dom.btnTranslateLabel.textContent = 'Traducir al español';
+
+      dom.emptyState.classList.add('hidden');
+      dom.mainContent.classList.remove('hidden');
+      hideFeedback();
+
+      dom.annotatorName.textContent = rec.tagger || 'Sin asignar';
+      dom.queueIndicator.textContent = 'Caso 1 de ' + visibleQueue.length + ' pendientes';
+
+      dom.fieldErrorId.value = rec.errorId;
+      dom.fieldTask.value = rec.task;
+      dom.fieldTaskName.value = rec.taskName;
+      dom.fieldObjects.value = rec.objects;
+      dom.fieldFrames.value = rec.frames;
+      dom.fieldSeverity.value = translateSeverity(rec.severity);
+      dom.fieldErrorType.value = rec.errorType;
+      dom.fieldWhatToDo.value = rec.whatToDo;
+      dom.fieldWhyItMatters.value = rec.whyItMatters;
+      dom.fieldStatus.value = rec.statusHere;
+      dom.fieldRound.value = rec.round || 1;
+
+      updateSeverityBadge(rec.severity);
+
+      dom.fieldFixed.value = rec.fixed || '';
+      dom.fieldComment.value = rec.yourComment || '';
+      updateCascadeUI();
+
+      if (isSafeHttpUrl(rec.cvatUrl)) {
+        dom.btnOpenCvat.href = rec.cvatUrl;
+        dom.btnOpenCvat.classList.remove('pointer-events-none', 'opacity-50');
+        dom.btnOpenCvatLabel.textContent = 'Abrir tarea en CVAT';
+      } else {
+        dom.btnOpenCvat.href = '#';
+        dom.btnOpenCvat.classList.add('pointer-events-none', 'opacity-50');
+        dom.btnOpenCvatLabel.textContent = 'Enlace CVAT no disponible';
+      }
+
+      loadDriveImage(rec.imageUrl, false);
+    }
+
+    function updateSeverityBadge(severity) {
+      const labelEs = translateSeverity(severity);
+      const lower = String(severity || '').trim().toLowerCase();
+      dom.severityPill.textContent = 'Severidad: ' + labelEs;
+
+      if (lower === 'critical' || lower === 'crítica') {
+        dom.severityPill.className =
+          'inline-flex items-center px-3 py-1 rounded-full bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container text-xs font-semibold';
+      } else if (lower === 'major' || lower === 'alta' || lower === 'media') {
+        dom.severityPill.className =
+          'inline-flex items-center px-3 py-1 rounded-full bg-warning-container text-on-warning-container text-xs font-semibold';
+      } else {
+        dom.severityPill.className =
+          'inline-flex items-center px-3 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface text-xs font-semibold';
+      }
+    }
+
+    function updateCascadeUI() {
+      const val = dom.fieldFixed.value;
+      if (val === 'I disagree' || val === 'Not fixed yet') {
+        dom.cascadeDetailBox.classList.remove('hidden');
+        dom.cascadeDetailText.textContent =
+          val === 'I disagree'
+            ? 'Has seleccionado "En desacuerdo". Opcionalmente puedes indicar el motivo técnico en "Tu comentario".'
+            : 'Has seleccionado "No corregido aún". Opcionalmente puedes indicar qué queda pendiente en "Tu comentario".';
+        dom.btnAcceptLabel.textContent = 'Guardar tipificación';
+      } else {
+        dom.cascadeDetailBox.classList.add('hidden');
+        dom.btnAcceptLabel.textContent = 'Aceptar (Marcar como corregido)';
+      }
+    }
+
+    async function handleTranslateToggle() {
+      if (!state.currentRecord || state.isBusy) return;
+      const rec = state.currentRecord;
+
+      if (state.isShowingTranslation) {
+        dom.fieldErrorType.value = rec.errorType;
+        dom.fieldWhatToDo.value = rec.whatToDo;
+        dom.fieldWhyItMatters.value = rec.whyItMatters;
+        state.isShowingTranslation = false;
+        dom.btnTranslateLabel.textContent = 'Traducir al español';
+        return;
+      }
+
+      const cached = state.translationCache[rec.errorId];
+      if (cached) {
+        applyTranslation(cached);
+        return;
+      }
+
+      dom.btnTranslate.disabled = true;
+      dom.btnTranslateLabel.textContent = 'Traduciendo...';
+
+      try {
+        const res = await runGas('translateTextsToSpanish', {
+          errorType: rec.errorType,
+          whatToDo: rec.whatToDo,
+          whyItMatters: rec.whyItMatters
+        });
+
+        if (!res || !res.ok || !res.translated) {
+          throw new Error((res && res.error) || 'No se pudo traducir.');
+        }
+
+        state.translationCache[rec.errorId] = res.translated;
+        if (state.currentRecord && state.currentRecord.errorId === rec.errorId) {
+          applyTranslation(res.translated);
+        }
+      } catch (err) {
+        showFeedback('error', err.message || 'Error al traducir texto.');
+        dom.btnTranslateLabel.textContent = 'Traducir al español';
+      } finally {
+        dom.btnTranslate.disabled = false;
+      }
+    }
+
+    function applyTranslation(translated) {
+      dom.fieldErrorType.value = translated.errorType || '';
+      dom.fieldWhatToDo.value = translated.whatToDo || '';
+      dom.fieldWhyItMatters.value = translated.whyItMatters || '';
+      state.isShowingTranslation = true;
+      dom.btnTranslateLabel.textContent = 'Ver original';
+    }
+
+    async function loadDriveImage(imageUrl, forceReload) {
+      const fileId = extractDriveFileId(imageUrl);
+
+      state.currentImageDataUrl = '';
+      dom.btnZoomImage.disabled = true;
+      dom.previewImage.classList.add('hidden');
+      dom.imageEmptyState.classList.add('hidden');
+
+      if (!fileId) {
+        dom.driveExternalLink.classList.add('hidden');
+        dom.driveLoadStatus.textContent = 'Sin imagen disponible';
+        dom.imageEmptyText.textContent = 'No hay imagen asociada a este registro';
+        dom.imageEmptyState.classList.remove('hidden');
+        return;
+      }
+
+      if (isSafeHttpUrl(imageUrl)) {
+        dom.driveExternalLink.href = imageUrl;
+        dom.driveExternalLink.classList.remove('hidden');
+      } else {
+        dom.driveExternalLink.classList.add('hidden');
+      }
+
+      if (!forceReload && state.imageMemoryCache[fileId]) {
+        applyLoadedImage(state.imageMemoryCache[fileId], 'Imagen lista');
+        return;
+      }
+
+      dom.imageLoadingOverlay.classList.remove('hidden');
+      dom.driveLoadStatus.textContent = 'Cargando imagen...';
+
+      const targetErrorId = state.currentRecord ? state.currentRecord.errorId : null;
+
+      try {
+        const res = await runGas('getDriveImageBase64', imageUrl);
+        if (state.currentRecord && state.currentRecord.errorId !== targetErrorId) {
+          return;
+        }
+
+        if (!res || !res.ok || !res.dataUrl) {
+          throw new Error((res && res.error) || 'No se pudo cargar la imagen.');
+        }
+
+        state.imageMemoryCache[fileId] = res.dataUrl;
+        applyLoadedImage(res.dataUrl, 'Imagen cargada correctamente');
+      } catch (err) {
+        if (state.currentRecord && state.currentRecord.errorId !== targetErrorId) {
+          return;
+        }
+        dom.imageEmptyText.textContent = err.message || 'No se pudo mostrar la vista previa';
+        dom.imageEmptyState.classList.remove('hidden');
+        dom.driveLoadStatus.textContent = 'Error al cargar vista previa';
+      } finally {
+        dom.imageLoadingOverlay.classList.add('hidden');
+      }
+    }
+
+    function applyLoadedImage(dataUrl, statusText) {
+      state.currentImageDataUrl = dataUrl;
+      dom.previewImage.src = dataUrl;
+      dom.previewImage.classList.remove('hidden');
+      dom.btnZoomImage.disabled = false;
+      dom.driveLoadStatus.textContent = statusText;
+    }
+
+    function openZoomModal() {
+      if (!state.currentImageDataUrl) return;
+      dom.zoomModalImage.src = state.currentImageDataUrl;
+      resetZoom();
+      dom.zoomModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeZoomModal() {
+      dom.zoomModal.classList.add('hidden');
+      document.body.style.overflow = '';
+    }
+
+    function resetZoom() {
+      state.zoom.scale = 1;
+      state.zoom.translateX = 0;
+      state.zoom.translateY = 0;
+      applyZoomTransform();
+    }
+
+    function changeZoom(delta) {
+      const next = Math.min(5, Math.max(0.5, state.zoom.scale + delta));
+      state.zoom.scale = Math.round(next * 100) / 100;
+      applyZoomTransform();
+    }
+
+    function applyZoomTransform() {
+      dom.zoomModalImage.style.transform =
+        'translate(' + state.zoom.translateX + 'px, ' + state.zoom.translateY + 'px) scale(' + state.zoom.scale + ')';
+      dom.zoomLevelBadge.textContent = Math.round(state.zoom.scale * 100) + '%';
+    }
+
+    function openKpiModal() {
+      dom.kpiModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      loadKpis();
+    }
+
+    function closeKpiModal() {
+      dom.kpiModal.classList.add('hidden');
+      document.body.style.overflow = '';
+    }
+
+    async function loadKpis() {
+      dom.kpiLoading.classList.remove('hidden');
+      dom.kpiTableWrapper.classList.add('hidden');
+      dom.kpiTableBody.innerHTML = '';
+
+      try {
+        const res = await runGas('getStatusKpis');
+        if (!res || !res.ok) {
+          throw new Error((res && res.error) || 'No se pudieron cargar los KPIs.');
+        }
+
+        const totals = res.totals || { pending: 0, completed: 0, total: 0 };
+        dom.kpiTotalPending.textContent = totals.pending;
+        dom.kpiTotalCompleted.textContent = totals.completed;
+        dom.kpiTotalAll.textContent = totals.total;
+
+        (res.items || []).forEach(function (item) {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container-high/50';
+
+          const tdTagger = document.createElement('td');
+          tdTagger.className = 'px-4 py-3 font-semibold text-light-on-surface dark:text-dark-on-surface';
+          tdTagger.textContent = item.tagger;
+
+          const tdPending = document.createElement('td');
+          tdPending.className = 'px-4 py-3 text-center font-mono font-semibold text-amber-700 dark:text-amber-300';
+          tdPending.textContent = item.pending;
+
+          const tdCompleted = document.createElement('td');
+          tdCompleted.className = 'px-4 py-3 text-center font-mono font-semibold text-emerald-700 dark:text-emerald-300';
+          tdCompleted.textContent = item.completed;
+
+          const tdTotal = document.createElement('td');
+          tdTotal.className = 'px-4 py-3 text-center font-mono text-light-on-surface dark:text-dark-on-surface';
+          tdTotal.textContent = item.total;
+
+          const pct = item.total > 0 ? Math.round((item.completed / item.total) * 100) : 100;
+
+          const tdProgress = document.createElement('td');
+          tdProgress.className = 'px-4 py-3 min-w-[140px]';
+          const barWrap = document.createElement('div');
+          barWrap.className = 'flex items-center gap-2';
+          const track = document.createElement('div');
+          track.className = 'flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden';
+          const fill = document.createElement('div');
+          fill.className = 'h-full rounded-full ' + (item.pending === 0 ? 'bg-emerald-500' : 'bg-light-primary dark:bg-dark-primary');
+          fill.style.width = pct + '%';
+          track.appendChild(fill);
+          const pctLabel = document.createElement('span');
+          pctLabel.className = 'font-mono text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant w-10 text-right';
+          pctLabel.textContent = pct + '%';
+          barWrap.appendChild(track);
+          barWrap.appendChild(pctLabel);
+          tdProgress.appendChild(barWrap);
+
+          const tdStatus = document.createElement('td');
+          tdStatus.className = 'px-4 py-3';
+          const badge = document.createElement('span');
+          badge.className =
+            item.pending > 0
+              ? 'inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
+              : 'inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300';
+          badge.textContent = item.status;
+          tdStatus.appendChild(badge);
+
+          tr.appendChild(tdTagger);
+          tr.appendChild(tdPending);
+          tr.appendChild(tdCompleted);
+          tr.appendChild(tdTotal);
+          tr.appendChild(tdProgress);
+          tr.appendChild(tdStatus);
+          dom.kpiTableBody.appendChild(tr);
+        });
+
+        dom.kpiTableWrapper.classList.remove('hidden');
+      } catch (err) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'px-4 py-6 text-center text-rose-600 dark:text-rose-400';
+        td.textContent = err.message || 'Error al cargar KPIs.';
+        tr.appendChild(td);
+        dom.kpiTableBody.appendChild(tr);
+        dom.kpiTableWrapper.classList.remove('hidden');
+      } finally {
+        dom.kpiLoading.classList.add('hidden');
+      }
+    }
+
+    function triggerConfetti() {
+      const canvas = dom.confettiCanvas;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      canvas.classList.remove('hidden');
+
+      const colors = ['#1D6FF2', '#10B981', '#F59E0B', '#EC4899', '#38BDF8', '#A855F7'];
+      const pieces = [];
+      for (let i = 0; i < 140; i++) {
+        pieces.push({
+          x: Math.random() * canvas.width,
+          y: -20 - Math.random() * canvas.height * 0.4,
+          w: 7 + Math.random() * 6,
+          h: 5 + Math.random() * 6,
+          vx: (Math.random() - 0.5) * 4,
+          vy: 2.5 + Math.random() * 4.5,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.2,
+          color: colors[i % colors.length]
+        });
+      }
+
+      const startTime = performance.now();
+      function frame(now) {
+        const elapsed = now - startTime;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        let active = false;
+        for (let i = 0; i < pieces.length; i++) {
+          const p = pieces[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.04;
+          p.rot += p.vRot;
+
+          if (p.y < canvas.height + 30) {
+            active = true;
+          }
+
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        }
+
+        if (active && elapsed < 4500) {
+          requestAnimationFrame(frame);
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          canvas.classList.add('hidden');
+        }
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    function handleSkip() {
+      if (state.isBusy || !state.currentRecord) return;
+      state.skippedRows.add(state.currentRecord.rowNumber);
+      renderCurrentQueue(false);
+    }
+
+    async function handleAcceptSubmit(e) {
+      e.preventDefault();
+      if (state.isBusy || !state.currentRecord) return;
+
+      const selectedFixed = dom.fieldFixed.value || 'Fixed';
+      const comment = dom.fieldComment.value.trim();
+
+      setBusy(true);
+      hideFeedback();
+
+      try {
+        const res = await runGas('saveRejectionUpdate', {
+          rowNumber: state.currentRecord.rowNumber,
+          errorId: state.currentRecord.errorId,
+          fixed: selectedFixed,
+          yourComment: comment
+        });
+
+        if (!res || !res.ok) {
+          throw new Error((res && res.error) || 'Error al guardar la actualización.');
+        }
+
+        const updated = res.updated;
+        for (let i = 0; i < state.allRecords.length; i++) {
+          if (state.allRecords[i].rowNumber === updated.rowNumber) {
+            state.allRecords[i].round = updated.round;
+            state.allRecords[i].fixed = updated.fixed;
+            state.allRecords[i].yourComment = updated.yourComment;
+            state.allRecords[i].isPending = updated.isPending;
+            break;
+          }
+        }
+
+        if (updated.isPending) {
+          state.skippedRows.add(updated.rowNumber);
+        }
+
+        renderCurrentQueue(true);
+      } catch (err) {
+        showFeedback('error', err.message || 'No se pudo completar el guardado.');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function setBusy(busy) {
+      state.isBusy = busy;
+      dom.btnSkip.disabled = busy;
+      dom.btnAccept.disabled = busy;
+      dom.btnSync.disabled = busy;
+      dom.filterTagger.disabled = busy;
+    }
+
+    function showFeedback(type, message) {
+      dom.actionFeedback.classList.remove('hidden');
+      dom.actionFeedbackText.textContent = message;
+
+      if (type === 'error') {
+        dom.actionFeedback.className =
+          'p-3.5 rounded-lg flex items-center gap-2.5 text-sm bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container';
+        dom.actionFeedbackIcon.textContent = 'error';
+      } else {
+        dom.actionFeedback.className =
+          'p-3.5 rounded-lg flex items-center gap-2.5 text-sm bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface border border-light-primary/40 dark:border-dark-primary/40';
+        dom.actionFeedbackIcon.textContent = 'check_circle';
+      }
+    }
+
+    function hideFeedback() {
+      dom.actionFeedback.classList.add('hidden');
+      dom.actionFeedbackText.textContent = '';
+    }
+
+    // Eventos de banner update_new_version
+    dom.btnApplyUpdate.addEventListener('click', function () {
+      if (state.pendingReloadForVersion) {
+        window.location.reload();
+      } else {
+        dom.updateBanner.classList.add('hidden');
+        renderCurrentQueue(false);
+      }
+    });
+
+    dom.btnDismissUpdate.addEventListener('click', function () {
+      dom.updateBanner.classList.add('hidden');
+    });
+
+    // Eventos generales
+    dom.btnThemeToggle.addEventListener('click', function () {
+      const isCurrentlyDark = document.documentElement.classList.contains('dark');
+      applyTheme(!isCurrentlyDark);
+    });
+
+    dom.filterTagger.addEventListener('change', function () {
+      state.selectedTagger = dom.filterTagger.value;
+      renderCurrentQueue(false);
+    });
+
+    dom.btnSync.addEventListener('click', function () {
+      if (!state.isBusy) loadData(true);
+    });
+
+    dom.btnEmptySync.addEventListener('click', function () {
+      if (!state.isBusy) loadData(true);
+    });
+
+    dom.btnResetSkips.addEventListener('click', function () {
+      state.skippedRows.clear();
+      renderCurrentQueue(false);
+    });
+
+    dom.btnTranslate.addEventListener('click', handleTranslateToggle);
+    dom.fieldFixed.addEventListener('change', updateCascadeUI);
+    dom.btnSkip.addEventListener('click', handleSkip);
+    dom.form.addEventListener('submit', handleAcceptSubmit);
+
+    dom.btnReloadImage.addEventListener('click', function () {
+      if (state.currentRecord) {
+        loadDriveImage(state.currentRecord.imageUrl, true);
+      }
+    });
+
+    // Eventos KPIs
+    dom.btnOpenKpis.addEventListener('click', openKpiModal);
+    dom.btnCloseKpis.addEventListener('click', closeKpiModal);
+    dom.btnRefreshKpis.addEventListener('click', loadKpis);
+
+    // Eventos Zoom
+    dom.previewImage.addEventListener('click', openZoomModal);
+    dom.btnZoomImage.addEventListener('click', openZoomModal);
+    dom.btnCloseZoom.addEventListener('click', closeZoomModal);
+    dom.btnZoomIn.addEventListener('click', function () { changeZoom(0.25); });
+    dom.btnZoomOut.addEventListener('click', function () { changeZoom(-0.25); });
+    dom.btnZoomReset.addEventListener('click', resetZoom);
+
+    dom.zoomViewport.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      changeZoom(e.deltaY < 0 ? 0.15 : -0.15);
+    }, { passive: false });
+
+    dom.zoomViewport.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      state.zoom.isDragging = true;
+      state.zoom.startX = e.clientX - state.zoom.translateX;
+      state.zoom.startY = e.clientY - state.zoom.translateY;
+    });
+
+    window.addEventListener('mousemove', function (e) {
+      if (!state.zoom.isDragging) return;
+      state.zoom.translateX = e.clientX - state.zoom.startX;
+      state.zoom.translateY = e.clientY - state.zoom.startY;
+      applyZoomTransform();
+    });
+
+    window.addEventListener('mouseup', function () {
+      state.zoom.isDragging = false;
+    });
+
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        if (!dom.zoomModal.classList.contains('hidden')) closeZoomModal();
+        if (!dom.kpiModal.classList.contains('hidden')) closeKpiModal();
+      }
+    });
+
+    // Inicialización
+    dom.appVersionBadge.textContent = 'v' + CLIENT_APP_VERSION;
+    initTheme();
+    loadData(false);
+
+    // Verificación automática cada 2 horas
+    setInterval(runScheduledUpdateCheck, TWO_HOURS_MS);
+  })();
+</script>
