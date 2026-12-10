@@ -2,12 +2,16 @@
 
 ![Estado](https://img.shields.io/badge/estado-activo-success)
 ![Versión](https://img.shields.io/badge/versión-2.1.0-blue)
-![HTML](https://img.shields.io/badge/lenguaje-HTML-orange)
-![Google Apps Script](https://img.shields.io/badge/plataforma-Google%20Apps%20Script-yellow)
+![Frontend](https://img.shields.io/badge/frontend-HTML5%20%2B%20TailwindCSS-orange)
+![Google Apps Script](https://img.shields.io/badge/backend-Google%20Apps%20Script-yellow)
+![Slack](https://img.shields.io/badge/integración-Slack%20Block%20Kit-4A154B?logo=slack)
+![HCTI](https://img.shields.io/badge/render-HTML%2FCSS%20to%20Image-0EA5E9)
 
-**Reporte-Diario** es una interfaz web para la gestión y validación diaria de rechazos identificados en CVAT. Permite revisar evidencias, clasificar resultados, registrar comentarios, consultar indicadores de progreso y sincronizar información desde Google Apps Script.
+**Portal-de-rechazos** (*Reporte-Diario*) es una solución web para gestionar, inspeccionar y validar rechazos de QA identificados en **CVAT**. Permite revisar evidencias privadas de Google Drive, clasificar resultados, traducir criterios técnicos, consultar indicadores de progreso y enviar reportes visuales automatizados a **Slack** desde **Google Apps Script**.
 
-> Este proyecto utiliza una arquitectura basada en HTML embebido dentro de Google Apps Script, con integración a hojas de cálculo y Google Drive.
+> La aplicación combina una interfaz modular en Google Apps Script (`Rejected.gs`, `portal-index.html`, `css.html` y `js.html`) con un contenedor `iframe` publicado en GitHub Pages. Se integra con Google Sheets, Google Drive, Slack, HTML/CSS to Image (HCTI) y QuickChart.
+
+---
 
 ## Tabla de contenidos
 
@@ -21,211 +25,274 @@
 - [Uso](#uso)
 - [Seguridad](#seguridad)
 - [Configuración](#configuración)
+- [Automatización y triggers](#automatización-y-triggers)
 - [Desarrollo](#desarrollo)
 - [Control de cambios](#control-de-cambios)
 - [Licencia](#licencia)
 
+---
+
 ## Objetivos
 
-- Centralizar la revisión de rechazos QA.
+- Centralizar la revisión de rechazos QA sin exponer la hoja de cálculo a edición manual directa.
 - Reducir errores mediante tipificación estructurada.
-- Facilitar la consulta de evidencias visuales asociadas a cada registro.
+- Facilitar la consulta de evidencias privadas de Google Drive con herramientas de zoom y desplazamiento.
 - Mejorar la trazabilidad mediante comentarios, rondas y estados.
-- Presentar indicadores claros de avance por anotador.
+- Presentar indicadores por anotador en el portal y en reportes automatizados de Slack.
 
 ## Funcionalidades
 
-- Consulta de rechazos pendientes desde Google Apps Script.
-- Filtrado por anotador.
-- Visualización de datos de la tarea y severidad.
-- Traducción de criterios técnicos al español.
-- Tipificación mediante estados: `Fixed`, `I disagree` y `Not fixed yet`.
-- Registro de comentarios técnicos opcionales.
-- Opción para omitir temporalmente casos dentro de la sesión.
-- Visualización y ampliación de imágenes de evidencia.
-- Apertura directa de tareas en CVAT.
-- Panel de KPIs por anotador.
-- Cambio entre tema claro y oscuro.
-- Sincronización manual y comprobación periódica de nuevas versiones y casos.
-- Efecto visual de celebración al completar los rechazos disponibles.
+### Portal web (frontend)
+
+- Consulta de rechazos pendientes (`Not fixed yet` o estado vacío) desde Google Apps Script; el periodo de caché depende de la configuración del backend.
+- Filtro dinámico por anotador (`Tagger`, columna A).
+- Visualización de datos de tarea, objetos, fotogramas, severidad y criterios en modo de solo lectura.
+- Traducción al español bajo demanda mediante `LanguageApp`.
+- Tipificación con valores de Sheets `Fixed`, `I disagree` y `Not fixed yet`. `Fixed` e `I disagree` se consideran realizados en los indicadores.
+- Campo `Ronda` de solo lectura, con incremento gestionado por el servidor cuando corresponda.
+- Registro opcional de comentarios técnicos.
+- Acción **Omitir caso** para saltar temporalmente registros durante la sesión.
+- Visor de imágenes privadas de Drive con zoom y desplazamiento.
+- Acceso a la tarea y al fotograma correspondiente en CVAT.
+- Panel de KPIs por anotador: pendientes, realizados, total gestionado, progreso y estado.
+- Temas claro y oscuro.
+- Comprobación periódica de nuevas versiones y nuevos casos.
+- Animación de celebración cuando se completan los rechazos pendientes de la vista actual.
+
+### Integración con Google Sheets, HCTI y Slack (backend)
+
+- Menú administrativo **⚙️ Acciones QA** en Google Sheets:
+  - **📊 Envío de Status:** envía el reporte de KPIs a Slack.
+  - **🔄 Update + envío forzado:** actualiza la base de datos y fuerza el envío.
+  - **🔍 Review of update:** muestra un diagnóstico del estado de los registros y de la automatización.
+  - **🔑 Configurar Webhook Slack:** guarda la credencial del webhook.
+  - **🖼️ Configurar API Imagen (HCTI):** guarda el User ID y la API Key de HCTI.
+- Renderizado del panel de KPIs como PNG mediante HCTI, con respaldo mediante QuickChart.
+- Notificaciones a Slack con métricas, imagen del panel y acceso al portal. La mención de canal y el calendario de envío dependen de la configuración del backend.
 
 ## Interfaz
 
 ### Panel de progreso por anotador
 
-El panel presenta los rechazos pendientes, realizados y el total gestionado por cada anotador. También incluye el porcentaje de progreso y el estado actual de cada responsable.
+El panel presenta los rechazos pendientes, realizados y totales gestionados por anotador, junto con el progreso y el estado. El mismo diseño puede renderizarse como imagen para los reportes de Slack.
 
 <img src="1.png" alt="Panel de KPIs con progreso de rechazos por anotador" width="100%">
 
 ### Estado general y cola de rechazos
 
-La interfaz principal muestra la identidad del portal, los controles de sincronización, el filtro por anotador y el estado de la cola de rechazos.
+La interfaz principal incluye los controles del portal, el filtro por anotador, el acceso a KPIs y el estado de la cola.
 
 <div>
-   <img src="2.png" alt="Portal de Rechazo QA sin rechazos pendientes" width="59%">   <img src="3.png" alt="Portal de Rechazo QA sin rechazos pendientes" width="37%">
+  <img src="2.png" alt="Portal de Rechazo QA sin rechazos pendientes" width="59%">
+  <img src="3.png" alt="Vista complementaria del Portal de Rechazo QA" width="37%">
 </div>
-
 
 ## Arquitectura
 
 ```text
-Navegador
+Navegador (usuario / anotador)
    │
-   ├── index.html
-   │      └── Iframe embebido
+   ├── GitHub Pages (index.html)
+   │      └── Iframe a la aplicación web de Google Apps Script
    │
-   └── Google Apps Script Web App
-          ├── portal-index.html
-          ├── css.html
-          ├── js.html
-          ├── Google Sheets
-          └── Google Drive
+   └── Google Apps Script (Rejected.gs)
+          ├── portal-index.html  (interfaz y modales)
+          ├── css.html           (estilos)
+          ├── js.html            (estado y lógica del cliente)
+          ├── CacheService       (caché de datos e imágenes, según configuración)
+          ├── LockService        (control de concurrencia en escrituras)
+          ├── PropertiesService  (credenciales y configuración del servidor)
+          ├── Google Sheets      (hojas de rechazos y status)
+          ├── Google Drive       (lectura de evidencias privadas)
+          ├── LanguageApp        (traducción EN → ES)
+          ├── HCTI / QuickChart  (renderizado de imágenes PNG)
+          └── Slack Webhook      (notificaciones y reportes)
 ```
 
 ### Flujo general
 
-1. `index.html` carga la aplicación desplecida en Google Apps Script dentro de un iframe.
-2. `portal-index.html` contiene la estructura visual de la interfaz.
-3. `css.html` define los estilos personalizados.
-4. `js.html` administra el estado, comunicación con Apps Script, filtros, imágenes y acciones del usuario.
-5. Google Apps Script obtiene los datos desde las fuentes configuradas y devuelve respuestas al cliente.
+1. GitHub Pages sirve `index.html`, que carga la aplicación web de Apps Script en un `iframe`.
+2. La interfaz inicializa el tema y solicita al servidor los rechazos pendientes.
+3. Apps Script obtiene los datos desde Google Sheets y utiliza Google Drive cuando debe recuperar evidencias.
+4. El usuario revisa el caso, puede traducir criterios y selecciona una clasificación.
+5. Apps Script valida y guarda la actualización; el portal refresca el estado y los indicadores.
+6. Las acciones manuales o los triggers pueden generar una imagen del panel y enviarla a Slack.
 
 ## Diagrama de flujo
 
 ```mermaid
 flowchart TD
-    A[Inicio] --> B[Cargar la aplicación]
-    B --> C[Inicializar tema]
+    A[Inicio: usuario abre GitHub Pages] --> B[index.html carga la Web App en un iframe]
+    B --> C[Inicializar tema y versión]
     C --> D[Solicitar rechazos pendientes]
     D --> E{¿Datos obtenidos?}
 
     E -->|No| F[Mostrar mensaje de error]
     F --> Z[Fin]
 
-    E -->|Sí| G[Mostrar lista de anotadores]
-    G --> H{¿Existe un rechazo pendiente?}
+    E -->|Sí| G[Cargar filtro de anotadores]
+    G --> H{¿Hay rechazos pendientes?}
 
     H -->|No| I[Mostrar estado vacío]
-    I --> Z
+    I --> W[Lanzar celebración]
+    W --> Z
 
-    H -->|Sí| J[Seleccionar primer rechazo pendiente]
-    J --> K[Mostrar información y evidencia]
-
+    H -->|Sí| J[Mostrar siguiente rechazo pendiente]
+    J --> K[Cargar evidencia de Drive mediante Apps Script]
     K --> L{Acción del usuario}
 
-    L -->|Omitir| M[Agregar caso a omitidos]
+    L -->|Omitir caso| M[Marcar como omitido durante esta sesión]
     M --> H
 
-    L -->|Traducir| N[Solicitar traducción]
-    N --> O[Mostrar texto traducido]
-    O --> K
+    L -->|Traducir| N[LanguageApp traduce los criterios]
+    N --> K
 
-    L -->|Ver imagen| P[Abrir visor con zoom]
+    L -->|Ampliar imagen| P[Abrir visor con zoom y desplazamiento]
     P --> K
 
-    L -->|Tipificar y guardar| Q[Validar selección]
-    Q --> R[Enviar actualización a Apps Script]
-    R --> S{¿Guardado exitoso?}
+    L -->|Consultar KPIs| KP[Cargar y mostrar KPIs]
+    KP --> K
 
-    S -->|No| T[Mostrar error]
+    L -->|Tipificar y guardar| Q[Enviar actualización al servidor]
+    Q --> R{¿Guardado exitoso?}
+    R -->|No| T[Mostrar error y conservar el caso]
     T --> K
-
-    S -->|Sí| U[Actualizar registro local]
-    U --> V{¿El caso continúa pendiente?}
-
+    R -->|Sí| U[Actualizar registro e invalidar caché si corresponde]
+    U --> V{¿El registro sigue pendiente?}
     V -->|Sí| M
     V -->|No| H
 
-    H -->|Todos resueltos| W[Mostrar felicitación]
-    W --> Z
+    subgraph Automatización del servidor
+        T1[Trigger programado] --> S1[Preparar reporte de KPIs]
+        T2[Menú Acciones QA en Sheets] --> S1
+        S1 --> S2[Obtener KPIs desde Sheets]
+        S2 --> S3[Renderizar PNG con HCTI o QuickChart]
+        S3 --> S4[Enviar mensaje y reporte a Slack]
+    end
 ```
 
 ## Estructura del repositorio
 
 ```text
-├── index.html          # Punto de entrada; incrusta la aplicación desplegada
-├── portal-index.html   # Interfaz principal del portal
-├── css.html            # Estilos personalizados
-├── js.html             # Lógica de cliente y comunicación con Apps Script
-├── Imagen 1.png        # Captura del panel de KPIs
-├── Imagen 2.png        # Captura del estado general del portal
+.
+├── index.html          # Contenedor de GitHub Pages con el iframe de Apps Script
+├── Rejected.gs         # Backend de Google Apps Script (en el proyecto de Apps Script)
+├── portal-index.html   # Interfaz principal (plantilla de Apps Script)
+├── css.html            # Estilos de la interfaz
+├── js.html             # Lógica del cliente y comunicación con Apps Script
+├── 1.png               # Captura del panel de KPIs
+├── 2.png               # Captura del estado del portal
+├── 3.png               # Captura complementaria del portal
 └── README.md           # Documentación del proyecto
 ```
 
+> `Rejected.gs` y las plantillas HTML se mantienen en el proyecto de Apps Script. La estructura de archivos de este repositorio puede variar según el flujo de publicación.
+
 ## Tecnologías
 
+### Frontend
+
 - HTML5
-- JavaScript
+- JavaScript (ES6+)
 - Tailwind CSS
-- Google Apps Script
+- Google Fonts: Space Grotesk, Geist y Space Mono
+- Material Symbols
+
+### Backend y datos
+
+- Google Apps Script (runtime V8)
 - Google Sheets
 - Google Drive
-- Google Fonts
-- Material Symbols
+- `CacheService`
+- `LockService`
+- `PropertiesService`
+- `LanguageApp`
+
+### Integraciones externas
+
+- Slack Incoming Webhooks (Block Kit)
+- HTML/CSS to Image API ([hcti.io](https://htmlcsstoimage.com/))
+- [QuickChart.io](https://quickchart.io/)
+
+### Hosting y documentación
+
+- GitHub Pages
 - Mermaid
 
 ## Uso
 
-### Uso desde GitHub Pages
+### Desde GitHub Pages
 
-Acceda a la versión publicada mediante GitHub Pages del repositorio. La aplicación cargará el servicio web definido en `index.html` dentro de un iframe.
+Abre el sitio publicado en GitHub Pages. `index.html` carga la URL de implementación de Apps Script dentro del `iframe`.
 
-### Uso dentro de Google Apps Script
+### Desde Google Apps Script
 
-Los archivos `portal-index.html`, `css.html` y `js.html` deben estar incluidos como plantillas HTML en el proyecto de Apps Script correspondiente. El archivo principal deberá utilizar las directivas `include('css')` e `include('js')`.
+La aplicación principal debe servirse desde Apps Script como plantilla HTML. El servidor incluye los archivos de estilos y JavaScript, y expone las funciones usadas por el cliente.
 
 ## Seguridad
 
-- Las URL externas deben utilizar HTTPS siempre que sea posible.
-- Las rutas de navegación deben validarse antes de asignarse a enlaces.
-- Los identificadores de archivos de Google Drive deben extraerse mediante patrones controlados.
-- No se deben publicar claves privadas, tokens o credenciales.
-- El servicio de Apps Script debe configurarse con el nivel mínimo de permisos requerido.
-- Las operaciones de escritura deben validar la identidad y los datos recibidos en el servidor.
-- Los comentarios de usuario deben limitarse y sanitizarse antes de almacenarse.
+- No guardes webhooks, API keys, tokens ni otros secretos en archivos del repositorio. Usa `PropertiesService` o el mecanismo seguro configurado por el backend.
+- Configura el acceso mínimo necesario para las hojas, carpetas de Drive y servicios externos.
+- Si la aplicación debe ser accesible anónimamente desde GitHub Pages, la opción **Cualquier persona** puede ser necesaria para evitar errores de autenticación en el iframe. Esto hace que la Web App sea accesible públicamente: no despliegues datos sensibles y valida en el servidor las operaciones y los datos recibidos.
+- **Cualquier usuario con cuenta de Google** no equivale a acceso anónimo; úsalo únicamente cuando el público previsto y el contexto de inserción (por ejemplo, Google Sites) admitan autenticación.
+- Valida las URL externas antes de crear enlaces y limita los protocolos permitidos.
+- Limita y valida comentarios y demás entradas antes de almacenarlos.
+- Considera que las imágenes privadas se leen con los permisos de la identidad configurada en el despliegue. Protege la URL de la Web App y evita exponer datos que no deban ser visibles a sus usuarios.
 
 ## Configuración
 
-Antes de desplegar el portal, configure:
+### 1. Configurar Google Apps Script
 
-1. Un proyecto de Google Apps Script asociado a la hoja de datos.
-2. Permisos de lectura y escritura sobre Google Sheets.
-3. Permisos de lectura sobre Google Drive, si se utilizan imágenes.
-4. Las funciones requeridas por el cliente:
-   - `getRejectsData`
-   - `syncDatabase`
-   - `checkForUpdates`
-   - `translateTextsToSpanish`
-   - `getDriveImageBase64`
-   - `getStatusKpis`
-   - `saveRejectionUpdate`
-5. Un despliegue como aplicación web.
-6. La URL de despliegue dentro del atributo `src` del iframe en `index.html`.
+1. Crea un proyecto de Google Apps Script vinculado a la hoja de cálculo.
+2. Incluye `Rejected.gs`, `css.html` y `js.html`.
+3. Crea el archivo HTML principal a partir del contenido de `portal-index.html` (en Apps Script puede llamarse `index.html`).
+4. En `Rejected.gs`, verifica y actualiza:
+   - `SPREADSHEET_ID` con el ID de la hoja de cálculo.
+   - Los nombres de las hojas: `Rechazos customers` y `Status`.
+   - `PORTAL_URL` con la URL pública del portal en GitHub Pages.
+5. Confirma que las funciones del servidor usadas por el cliente estén disponibles y que el proyecto tenga los permisos de Google Sheets y Drive requeridos.
+
+### 2. Desplegar la aplicación web
+
+1. En Apps Script, selecciona **Implementar → Nueva implementación → Aplicación web**.
+2. Configura **Ejecutar como: Yo**, propietario del proyecto. Esto permite acceder a las imágenes privadas de Drive con los permisos del propietario.
+3. Selecciona el acceso adecuado para el uso previsto:
+   - **Cualquier persona:** puede ser necesario para embeber en GitHub Pages sin error 401; la aplicación queda accesible públicamente.
+   - **Cualquier usuario con cuenta de Google:** úsalo cuando el público debe autenticarse, por ejemplo, en una integración compatible con Google Sites.
+4. Implementa y copia la URL que termina en `/exec`.
+5. Pega esa URL en el atributo `src` del `<iframe>` de `index.html` en GitHub Pages.
+
+### 3. Guardar credenciales de Slack y HCTI
+
+1. Recarga la hoja de cálculo y abre el menú **⚙️ Acciones QA**.
+2. Ejecuta **🔑 Configurar Webhook Slack** y sigue las indicaciones para guardar el Incoming Webhook.
+3. Ejecuta **🖼️ Configurar API Imagen (HCTI)** y guarda el User ID y la API Key de HCTI.
+4. Mantén las credenciales fuera del repositorio y verifica que estén almacenadas en las propiedades del servidor.
+
+## Automatización y triggers
+
+El backend puede configurarse para incluir automatizaciones como:
+
+- Envío periódico de KPIs a Slack en días laborables.
+- Comprobación programada de nuevos registros y envío condicional de reportes.
+- Envío manual y actualización forzada desde el menú **⚙️ Acciones QA** de Google Sheets.
+
+Los horarios, umbrales, zona horaria y triggers efectivos dependen de la configuración implementada en `Rejected.gs`. Revisa el código del backend antes de asumir un calendario específico.
 
 ## Desarrollo
 
-### Requisitos
-
-- Navegador moderno.
-- Cuenta de Google.
-- Proyecto de Google Apps Script.
-- Acceso a las fuentes de datos configuradas.
-
-### Recomendaciones
-
-- Mantener una separación clara entre presentación, estilos y lógica.
-- Evitar incluir información sensible en el repositorio.
-- Registrar cambios funcionales mediante commits descriptivos.
-- Probar los cambios en escritorio y dispositivos móviles.
-- Validar el acceso a enlaces externos y recursos de Google Drive.
-- Incrementar la versión de cliente al publicar cambios importantes.
+- Prueba los cambios en escritorio y dispositivos móviles.
+- Mantén separadas la presentación, los estilos y la lógica.
+- No incluyas información sensible en commits, capturas ni documentación pública.
+- Usa mensajes de commit descriptivos y actualiza la versión al publicar cambios relevantes.
+- Verifica la configuración de los permisos y el comportamiento del iframe tras cada nuevo despliegue.
 
 ## Control de cambios
 
 | Versión | Estado | Cambios principales |
 |---|---|---|
-| 2.1.0 | Activa | Portal QA, filtros, KPIs, traducción, visor de imágenes y sincronización |
+| 2.1.0 | Activa | Portal QA, filtros, KPIs, traducción, visor de evidencias e integración de reportes |
 
 ## Licencia
 
-Este repositorio no incluye actualmente un archivo de licencia. Defina una licencia antes de permitir uso comercial, distribución o integración por terceros.
+Este repositorio no incluye actualmente un archivo de licencia. Añade una licencia antes de autorizar la reutilización, distribución o integración del proyecto por terceros.
