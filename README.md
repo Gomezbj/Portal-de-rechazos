@@ -1,7 +1,7 @@
 # Portal de Rechazos
 
 ![Estado](https://img.shields.io/badge/estado-activo-success)
-![Versión](https://img.shields.io/badge/versión-2.1.0-blue)
+![Versión](https://img.shields.io/badge/versión-2.2.0-blue)
 ![Frontend](https://img.shields.io/badge/frontend-HTML5%20%2B%20TailwindCSS-orange)
 ![Google Apps Script](https://img.shields.io/badge/backend-Google%20Apps%20Script-yellow)
 ![Slack](https://img.shields.io/badge/integración-Slack%20Block%20Kit-4A154B?logo=slack)
@@ -44,17 +44,25 @@
 
 ### Portal web (frontend)
 
+- Selección inicial de perfil entre **Anotador** y **Admin**.
+- Acceso al panel administrativo protegido por correo autorizado y clave configurada en el backend.
+- Cambio rápido entre la vista de anotador y la vista administrativa.
 - Consulta de rechazos pendientes (`Not fixed yet` o estado vacío) desde Google Apps Script; el periodo de caché depende de la configuración del backend.
 - Filtro dinámico por anotador (`Tagger`, columna A).
 - Visualización de datos de tarea, objetos, fotogramas, severidad y criterios en modo de solo lectura.
 - Traducción al español bajo demanda mediante `LanguageApp`.
 - Tipificación con valores de Sheets `Fixed`, `I disagree` y `Not fixed yet`. `Fixed` e `I disagree` se consideran realizados en los indicadores.
+- Validación administrativa de correcciones con decisiones **Approved** y **Rejected**.
+- Al rechazar una corrección desde el panel Admin, la tarea vuelve al anotador como `Not fixed yet` y se incrementa la ronda.
+- Comentarios de validación y administración asociados al registro.
+- Sincronización manual de datos y filtros de estado en el panel administrativo.
 - Campo `Ronda` de solo lectura, con incremento gestionado por el servidor cuando corresponda.
 - Registro opcional de comentarios técnicos.
 - Acción **Omitir caso** para saltar temporalmente registros durante la sesión.
 - Visor de imágenes privadas de Drive con zoom y desplazamiento.
 - Acceso a la tarea y al fotograma correspondiente en CVAT.
 - Panel de KPIs por anotador: pendientes, realizados, total gestionado, progreso y estado.
+- Dashboard administrativo con KPIs globales, distribución completado/pendiente, barras por anotador y tabla filtrable.
 - Temas claro y oscuro.
 - Comprobación periódica de nuevas versiones y nuevos casos.
 - Animación de celebración cuando se completan los rechazos pendientes de la vista actual.
@@ -65,8 +73,11 @@
   - **📊 Envío de Status:** envía el reporte de KPIs a Slack.
   - **🔄 Update + envío forzado:** actualiza la base de datos y fuerza el envío.
   - **🔍 Review of update:** muestra un diagnóstico del estado de los registros y de la automatización.
+  - **🔐 Configurar Clave Admin:** guarda de forma segura la clave usada por el panel administrativo.
   - **🔑 Configurar Webhook Slack:** guarda la credencial del webhook.
   - **🖼️ Configurar API Imagen (HCTI):** guarda el User ID y la API Key de HCTI.
+- Autorización de administradores mediante lista blanca de correos y clave administrada desde `PropertiesService`.
+- Registro de decisiones de validación QA por administrador y actualización controlada de la hoja.
 - Renderizado del panel de KPIs como PNG mediante HCTI, con respaldo mediante QuickChart.
 - Notificaciones a Slack con métricas, imagen del panel y acceso al portal. La mención de canal y el calendario de envío dependen de la configuración del backend.
 
@@ -87,6 +98,12 @@ La interfaz principal incluye los controles del portal, el filtro por anotador, 
   <img src="3.png" alt="Vista complementaria del Portal de Rechazo QA" width="37%">
 </div>
 
+### Acceso administrativo
+
+La pantalla inicial permite seleccionar el perfil de acceso. Al elegir **Admin**, el usuario debe ingresar un correo autorizado y la clave de administrador configurada por el equipo.
+
+<img src="4.png" alt="Selector de perfil y acceso al Panel de Administración" width="70%">
+
 ## Arquitectura
 
 ```text
@@ -99,6 +116,8 @@ Navegador (usuario / anotador)
           ├── portal-index.html  (interfaz y modales)
           ├── css.html           (estilos)
           ├── js.html            (estado y lógica del cliente)
+          ├── admin.html         (panel administrativo)
+          ├── js-admin.html      (validación QA y dashboard)
           ├── CacheService       (caché de datos e imágenes, según configuración)
           ├── LockService        (control de concurrencia en escrituras)
           ├── PropertiesService  (credenciales y configuración del servidor)
@@ -180,9 +199,12 @@ flowchart TD
 ├── portal-index.html   # Interfaz principal (plantilla de Apps Script)
 ├── css.html            # Estilos de la interfaz
 ├── js.html             # Lógica del cliente y comunicación con Apps Script
+├── admin.html          # Panel administrativo y validación QA
+├── js-admin.html       # Lógica del panel administrativo
 ├── 1.png               # Captura del panel de KPIs
 ├── 2.png               # Captura del estado del portal
 ├── 3.png               # Captura complementaria del portal
+├── 4.png               # Captura del acceso administrativo
 └── README.md           # Documentación del proyecto
 ```
 
@@ -237,6 +259,7 @@ La aplicación principal debe servirse desde Apps Script como plantilla HTML. El
 - **Cualquier usuario con cuenta de Google** no equivale a acceso anónimo; úsalo únicamente cuando el público previsto y el contexto de inserción (por ejemplo, Google Sites) admitan autenticación.
 - Valida las URL externas antes de crear enlaces y limita los protocolos permitidos.
 - Limita y valida comentarios y demás entradas antes de almacenarlos.
+- Mantén la lista blanca de administradores (`ADMIN_WHITELIST`) restringida a correos autorizados y configura una clave segura desde el menú de Sheets.
 - Considera que las imágenes privadas se leen con los permisos de la identidad configurada en el despliegue. Protege la URL de la Web App y evita exponer datos que no deban ser visibles a sus usuarios.
 
 ## Configuración
@@ -250,6 +273,7 @@ La aplicación principal debe servirse desde Apps Script como plantilla HTML. El
    - `SPREADSHEET_ID` con el ID de la hoja de cálculo.
    - Los nombres de las hojas: `Rechazos customers` y `Status`.
    - `PORTAL_URL` con la URL pública del portal en GitHub Pages.
+   - `ADMIN_WHITELIST` con los correos autorizados para acceder al panel administrativo.
 5. Confirma que las funciones del servidor usadas por el cliente estén disponibles y que el proyecto tenga los permisos de Google Sheets y Drive requeridos.
 
 ### 2. Desplegar la aplicación web
@@ -265,9 +289,10 @@ La aplicación principal debe servirse desde Apps Script como plantilla HTML. El
 ### 3. Guardar credenciales de Slack y HCTI
 
 1. Recarga la hoja de cálculo y abre el menú **⚙️ Acciones QA**.
-2. Ejecuta **🔑 Configurar Webhook Slack** y sigue las indicaciones para guardar el Incoming Webhook.
-3. Ejecuta **🖼️ Configurar API Imagen (HCTI)** y guarda el User ID y la API Key de HCTI.
-4. Mantén las credenciales fuera del repositorio y verifica que estén almacenadas en las propiedades del servidor.
+2. Ejecuta **🔐 Configurar Clave Admin** y guarda una clave segura para el acceso administrativo.
+3. Ejecuta **🔑 Configurar Webhook Slack** y sigue las indicaciones para guardar el Incoming Webhook.
+4. Ejecuta **🖼️ Configurar API Imagen (HCTI)** y guarda el User ID y la API Key de HCTI.
+5. Mantén las credenciales fuera del repositorio y verifica que estén almacenadas en las propiedades del servidor.
 
 ## Automatización y triggers
 
@@ -291,7 +316,8 @@ Los horarios, umbrales, zona horaria y triggers efectivos dependen de la configu
 
 | Versión | Estado | Cambios principales |
 |---|---|---|
-| 2.1.0 | Activa | Portal QA, filtros, KPIs, traducción, visor de evidencias e integración de reportes |
+| 2.2.0 | Activa | Selección de perfiles, acceso Admin protegido, validación QA con Approved/Rejected, dashboard administrativo y sincronización |
+| 2.1.0 | Histórica | Portal QA, filtros, KPIs, traducción, visor de evidencias e integración de reportes |
 
 ## Licencia
 
