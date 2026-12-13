@@ -9,7 +9,20 @@
 
 **Portal-de-rechazos** (*Reporte-Diario*) es una solución web para gestionar, inspeccionar y validar rechazos de QA identificados en **CVAT**. Permite revisar evidencias privadas de Google Drive, clasificar resultados, traducir criterios técnicos, consultar indicadores de progreso y enviar reportes visuales automatizados a **Slack** desde **Google Apps Script**.
 
-> La aplicación combina una interfaz modular en Google Apps Script (`Rejected.gs`, `portal-index.html`, `css.html` y `js.html`) con un contenedor `iframe` publicado en GitHub Pages. Se integra con Google Sheets, Google Drive, Slack, HTML/CSS to Image (HCTI) y QuickChart.
+> El repositorio contiene el frontend publicado en GitHub Pages y la configuración de conexión al backend. El frontend se comunica directamente con una implementación web de Google Apps Script mediante `fetch()`. Se integra con Google Sheets, Google Drive, Slack, HTML/CSS to Image (HCTI) y QuickChart.
+
+### Archivos conectados a Google Apps Script no incluidos
+
+Algunos archivos y recursos están enlazados directamente con un proyecto privado de Google Apps Script y **no se incluyen en este repositorio**. Se omiten deliberadamente por seguridad, por contener credenciales o referencias internas, y para preservar el funcionamiento del servicio desplegado.
+
+Esto incluye, según el despliegue:
+
+- El archivo de backend de Apps Script que procesa las acciones del portal.
+- Las plantillas HTML, hojas de cálculo y configuraciones administradas desde Apps Script.
+- Credenciales, identificadores internos, propiedades privadas y endpoints protegidos.
+- Triggers, horarios, permisos y automatizaciones configurados en el proyecto de Google asociado.
+
+El archivo `app.js` contiene la URL pública del despliegue que debe usarse para comunicarse con el backend. Esa URL debe considerarse parte de la configuración operativa y no debe reemplazarse por una URL de prueba sin actualizar las pruebas correspondientes.
 
 ---
 
@@ -109,15 +122,15 @@ La pantalla inicial permite seleccionar el perfil de acceso. Al elegir **Admin**
 ```text
 Navegador (usuario / anotador)
    │
-   ├── GitHub Pages (index.html)
-   │      └── Iframe a la aplicación web de Google Apps Script
-   │
-   └── Google Apps Script (Rejected.gs)
-          ├── portal-index.html  (interfaz y modales)
-          ├── css.html           (estilos)
-          ├── js.html            (estado y lógica del cliente)
-          ├── admin.html         (panel administrativo)
-          ├── js-admin.html      (validación QA y dashboard)
+   └── GitHub Pages
+          ├── index.html       (estructura y modales)
+          ├── styles.css       (presentación)
+          ├── app.js           (estado del portal y conexión con Apps Script)
+          └── admin.js         (validación QA y dashboard administrativo)
+                    │
+                    │ fetch() al despliegue Web App
+                    ▼
+          Google Apps Script (archivos privados omitidos)
           ├── CacheService       (caché de datos e imágenes, según configuración)
           ├── LockService        (control de concurrencia en escrituras)
           ├── PropertiesService  (credenciales y configuración del servidor)
@@ -130,7 +143,7 @@ Navegador (usuario / anotador)
 
 ### Flujo general
 
-1. GitHub Pages sirve `index.html`, que carga la aplicación web de Apps Script en un `iframe`.
+1. GitHub Pages sirve `index.html`, `styles.css`, `app.js` y `admin.js`.
 2. La interfaz inicializa el tema y solicita al servidor los rechazos pendientes.
 3. Apps Script obtiene los datos desde Google Sheets y utiliza Google Drive cuando debe recuperar evidencias.
 4. El usuario revisa el caso, puede traducir criterios y selecciona una clasificación.
@@ -141,7 +154,7 @@ Navegador (usuario / anotador)
 
 ```mermaid
 flowchart TD
-    A[Inicio: usuario abre GitHub Pages] --> B[index.html carga la Web App en un iframe]
+    A[Inicio: usuario abre GitHub Pages] --> B[index.html carga el frontend]
     B --> C[Inicializar tema y versión]
     C --> D[Solicitar rechazos pendientes]
     D --> E{¿Datos obtenidos?}
@@ -194,13 +207,10 @@ flowchart TD
 
 ```text
 .
-├── index.html          # Contenedor de GitHub Pages con el iframe de Apps Script
-├── Rejected.gs         # Backend de Google Apps Script (en el proyecto de Apps Script)
-├── portal-index.html   # Interfaz principal (plantilla de Apps Script)
-├── css.html            # Estilos de la interfaz
-├── js.html             # Lógica del cliente y comunicación con Apps Script
-├── admin.html          # Panel administrativo y validación QA
-├── js-admin.html       # Lógica del panel administrativo
+├── index.html          # Interfaz completa del portal
+├── styles.css          # Estilos personalizados
+├── app.js              # Estado del portal y comunicación directa con Apps Script
+├── admin.js            # Panel administrativo, KPIs y validación QA
 ├── 1.png               # Captura del panel de KPIs
 ├── 2.png               # Captura del estado del portal
 ├── 3.png               # Captura complementaria del portal
@@ -208,7 +218,7 @@ flowchart TD
 └── README.md           # Documentación del proyecto
 ```
 
-> `Rejected.gs` y las plantillas HTML se mantienen en el proyecto de Apps Script. La estructura de archivos de este repositorio puede variar según el flujo de publicación.
+> Los archivos de backend y las plantillas privadas usadas directamente por Google Apps Script no aparecen en esta estructura. Se mantienen fuera del repositorio por seguridad y para evitar interrupciones en el servicio desplegado.
 
 ## Tecnologías
 
@@ -245,17 +255,17 @@ flowchart TD
 
 ### Desde GitHub Pages
 
-Abre el sitio publicado en GitHub Pages. `index.html` carga la URL de implementación de Apps Script dentro del `iframe`.
+Abre el sitio publicado en GitHub Pages. El frontend carga `app.js` y `admin.js`, que realizan las solicitudes al despliegue de Google Apps Script configurado en `GAS_API_URL`.
 
 ### Desde Google Apps Script
 
-La aplicación principal debe servirse desde Apps Script como plantilla HTML. El servidor incluye los archivos de estilos y JavaScript, y expone las funciones usadas por el cliente.
+El frontend se comunica con la Web App de Apps Script mediante acciones JSON enviadas con `fetch()`. El proyecto privado de Apps Script expone las funciones necesarias para leer Sheets y Drive, aplicar cambios, traducir criterios y ejecutar reportes. Los archivos privados asociados al proyecto no están incluidos en este repositorio.
 
 ## Seguridad
 
 - No guardes webhooks, API keys, tokens ni otros secretos en archivos del repositorio. Usa `PropertiesService` o el mecanismo seguro configurado por el backend.
 - Configura el acceso mínimo necesario para las hojas, carpetas de Drive y servicios externos.
-- Si la aplicación debe ser accesible anónimamente desde GitHub Pages, la opción **Cualquier persona** puede ser necesaria para evitar errores de autenticación en el iframe. Esto hace que la Web App sea accesible públicamente: no despliegues datos sensibles y valida en el servidor las operaciones y los datos recibidos.
+- Si la Web App debe ser accesible desde GitHub Pages sin una sesión de Google, la opción **Cualquier persona** puede ser necesaria. Esto expone el endpoint públicamente: no incluyas secretos, limita los datos visibles y valida en el servidor todas las operaciones recibidas.
 - **Cualquier usuario con cuenta de Google** no equivale a acceso anónimo; úsalo únicamente cuando el público previsto y el contexto de inserción (por ejemplo, Google Sites) admitan autenticación.
 - Valida las URL externas antes de crear enlaces y limita los protocolos permitidos.
 - Limita y valida comentarios y demás entradas antes de almacenarlos.
@@ -267,24 +277,24 @@ La aplicación principal debe servirse desde Apps Script como plantilla HTML. El
 ### 1. Configurar Google Apps Script
 
 1. Crea un proyecto de Google Apps Script vinculado a la hoja de cálculo.
-2. Incluye `Rejected.gs`, `css.html` y `js.html`.
-3. Crea el archivo HTML principal a partir del contenido de `portal-index.html` (en Apps Script puede llamarse `index.html`).
-4. En `Rejected.gs`, verifica y actualiza:
+2. Usa el archivo de backend privado para implementar las acciones llamadas por `app.js` y `admin.js`.
+3. Conecta las hojas de cálculo y carpetas de Drive necesarias.
+4. Configura en el backend privado:
    - `SPREADSHEET_ID` con el ID de la hoja de cálculo.
    - Los nombres de las hojas: `Rechazos customers` y `Status`.
    - `PORTAL_URL` con la URL pública del portal en GitHub Pages.
    - `ADMIN_WHITELIST` con los correos autorizados para acceder al panel administrativo.
-5. Confirma que las funciones del servidor usadas por el cliente estén disponibles y que el proyecto tenga los permisos de Google Sheets y Drive requeridos.
+5. Confirma que las acciones del servidor usadas por el cliente estén disponibles y que el proyecto tenga los permisos de Google Sheets y Drive requeridos.
 
 ### 2. Desplegar la aplicación web
 
 1. En Apps Script, selecciona **Implementar → Nueva implementación → Aplicación web**.
 2. Configura **Ejecutar como: Yo**, propietario del proyecto. Esto permite acceder a las imágenes privadas de Drive con los permisos del propietario.
 3. Selecciona el acceso adecuado para el uso previsto:
-   - **Cualquier persona:** puede ser necesario para embeber en GitHub Pages sin error 401; la aplicación queda accesible públicamente.
+   - **Cualquier persona:** puede ser necesario para permitir las solicitudes de GitHub Pages sin autenticación de Google; la aplicación queda accesible públicamente.
    - **Cualquier usuario con cuenta de Google:** úsalo cuando el público debe autenticarse, por ejemplo, en una integración compatible con Google Sites.
 4. Implementa y copia la URL que termina en `/exec`.
-5. Pega esa URL en el atributo `src` del `<iframe>` de `index.html` en GitHub Pages.
+5. Si cambia el despliegue, sustituye `GAS_API_URL` en `app.js` por la nueva URL y publica los cambios en GitHub Pages.
 
 ### 3. Guardar credenciales de Slack y HCTI
 
@@ -302,7 +312,7 @@ El backend puede configurarse para incluir automatizaciones como:
 - Comprobación programada de nuevos registros y envío condicional de reportes.
 - Envío manual y actualización forzada desde el menú **⚙️ Acciones QA** de Google Sheets.
 
-Los horarios, umbrales, zona horaria y triggers efectivos dependen de la configuración implementada en `Rejected.gs`. Revisa el código del backend antes de asumir un calendario específico.
+Los horarios, umbrales, zona horaria y triggers efectivos dependen de la configuración del proyecto privado de Apps Script. Revisa ese backend directamente antes de asumir un calendario específico.
 
 ## Desarrollo
 
@@ -310,7 +320,7 @@ Los horarios, umbrales, zona horaria y triggers efectivos dependen de la configu
 - Mantén separadas la presentación, los estilos y la lógica.
 - No incluyas información sensible en commits, capturas ni documentación pública.
 - Usa mensajes de commit descriptivos y actualiza la versión al publicar cambios relevantes.
-- Verifica la configuración de los permisos y el comportamiento del iframe tras cada nuevo despliegue.
+- Verifica la configuración de permisos y las solicitudes al endpoint tras cada nuevo despliegue.
 
 ## Control de cambios
 
